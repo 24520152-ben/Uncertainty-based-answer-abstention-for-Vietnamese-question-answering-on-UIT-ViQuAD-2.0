@@ -57,7 +57,7 @@ the seed assigned to a question. Temporary shard CSVs are removed after merging.
 
 ## Run on Kaggle
 
-1. Upload [generate_answers.ipynb](scripts/generate_answers.ipynb) to Kaggle.
+1. Upload [generate_calibration_data.ipynb](scripts/generate_calibration_data.ipynb) to Kaggle.
 2. Select **GPU T4 x2** and enable **Internet**.
 3. Select **Save Version > Save & Run All**.
 
