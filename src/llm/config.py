@@ -8,7 +8,7 @@ MODEL_REVISION = "40c069824f4251a91eefaf281ebe4c544efd3e18"
 
 @dataclass(frozen=True, slots=True)
 class SamplingConfig:
-    """Pilot settings shared by baseline and both sampling conditions."""
+    """Sampling settings; N=8 is a budget starting point, not a tuned optimum."""
 
     samples: int = 8
     seed: int = 42

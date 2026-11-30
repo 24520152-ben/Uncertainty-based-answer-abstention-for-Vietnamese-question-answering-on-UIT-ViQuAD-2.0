@@ -32,13 +32,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     generate = commands.add_parser(
         "generate", help="Save Qwen baseline and sampled answers to CSV"
     )
-    generate.add_argument("--split", choices=list(Split), default=Split.DEV)
+    generate.add_argument("--split", choices=list(Split), default=Split.TRAIN)
     generate.add_argument("--output", type=Path, required=True, help="Output CSV file")
-    generate.add_argument("--limit", type=int)
+    generate.add_argument(
+        "--limit", type=int, help="Question budget; keep whole passages"
+    )
     generate.add_argument("--samples", type=int, default=8)
     generate.add_argument("--seed", type=int, default=42)
     generate.add_argument("--max-new-tokens", type=int, default=128)
-    generate.add_argument("--device", default="cuda:0")
+    generate.add_argument("--devices", nargs="+", default=["cuda:0", "cuda:1"])
     generate.add_argument("--revision", default=data_service.DATASET_REVISION)
     args = parser.parse_args(argv)
     if args.command == "inspect" and len(set(args.split)) != len(args.split):
@@ -54,7 +56,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.output,
                 config,
                 limit=args.limit,
-                device=args.device,
+                devices=args.devices,
                 revision=args.revision,
             )
             return 0
