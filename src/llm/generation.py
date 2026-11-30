@@ -53,9 +53,7 @@ def _generate_shard(
             ]
             writer.writerow([example.id, baseline, *a0, *ap])
             saved.flush()
-            print(
-                f"[{device}] Saved {progress}/{len(examples)}: {example.id}", flush=True
-            )
+            print(f"[{device}] Saved {progress}/{len(examples)}", flush=True)
 
 
 def generate_answers(
@@ -95,13 +93,7 @@ def generate_answers(
     indexed = [
         (index, example) for index, example in enumerate(examples) if example.id in ids
     ]
-    print(
-        f"Selected {len(selected)} {split} questions in "
-        f"{len({example.passage for example in selected})} passages; "
-        f"unanswerable={sum(example.is_impossible is True for example in selected)}; "
-        f"seed={config.seed}",
-        flush=True,
-    )
+    print(f"Selected {len(selected)} {split} questions", flush=True)
     output.parent.mkdir(parents=True, exist_ok=True)
     columns = ["id", "baseline"] + [
         f"{condition}_{i + 1}"

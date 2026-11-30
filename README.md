@@ -43,6 +43,8 @@ passage, and N answers with the passage. With N=8, this is 17 generations per
 question. N=8 is a budget starting point, not a tuned optimum; the reference
 [paper](https://arxiv.org/abs/2509.01476) uses N=16.
 
+The maximum output length is 512 tokens per generation.
+
 Passage groups are shuffled with seed 42 and selected within the question budget,
 keeping all questions from each passage together. This run selects 999 train
 questions; validation remains separate for final evaluation. Other limits may

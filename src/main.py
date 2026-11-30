@@ -39,7 +39,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     generate.add_argument("--samples", type=int, default=8)
     generate.add_argument("--seed", type=int, default=42)
-    generate.add_argument("--max-new-tokens", type=int, default=128)
+    generate.add_argument("--max-new-tokens", type=int, default=512)
     generate.add_argument("--devices", nargs="+", default=["cuda:0", "cuda:1"])
     generate.add_argument("--revision", default=data_service.DATASET_REVISION)
     args = parser.parse_args(argv)

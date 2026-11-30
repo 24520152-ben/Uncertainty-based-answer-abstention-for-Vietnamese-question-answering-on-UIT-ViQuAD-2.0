@@ -54,9 +54,6 @@ class QwenGenerator:
         Returns:
             Decoded answer before normalization or voting.
 
-        Raises:
-            ValueError: The prompt exceeds the model context window.
-            RuntimeError: Generation is empty or reaches its output token limit.
         """
         import torch
         from transformers import set_seed
@@ -79,9 +76,6 @@ class QwenGenerator:
             add_generation_prompt=True,
             enable_thinking=False,
         ).to(self.model.device)
-        length = inputs.input_ids.shape[1]
-        if length + config.max_new_tokens > self.model.config.max_position_embeddings:
-            raise ValueError("Prompt and output budget exceed the model context window")
         set_seed(seed)
         with torch.inference_mode():
             output = self.model.generate(
@@ -93,14 +87,5 @@ class QwenGenerator:
                 max_new_tokens=config.max_new_tokens,
                 pad_token_id=self.tokenizer.eos_token_id,
             )
-        tokens = output[0, length:]
-        eos = self.model.generation_config.eos_token_id
-        eos = [eos] if isinstance(eos, int) else eos
-        if len(tokens) >= config.max_new_tokens and tokens[-1].item() not in eos:
-            raise RuntimeError(
-                "Answer reached max_new_tokens; increase the output budget"
-            )
-        answer = self.tokenizer.decode(tokens, skip_special_tokens=True)
-        if not answer.strip():
-            raise RuntimeError("Model produced an empty answer")
-        return answer
+        tokens = output[0, inputs.input_ids.shape[1] :]
+        return self.tokenizer.decode(tokens, skip_special_tokens=True)

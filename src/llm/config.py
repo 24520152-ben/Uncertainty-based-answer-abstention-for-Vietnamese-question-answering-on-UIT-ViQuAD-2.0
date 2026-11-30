@@ -12,7 +12,7 @@ class SamplingConfig:
 
     samples: int = 8
     seed: int = 42
-    max_new_tokens: int = 128
+    max_new_tokens: int = 512
     temperature: float = 0.7
     top_p: float = 0.8
     top_k: int = 20
