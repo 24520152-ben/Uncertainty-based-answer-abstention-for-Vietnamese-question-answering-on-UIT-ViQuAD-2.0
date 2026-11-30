@@ -27,30 +27,42 @@ this dataset snapshot, so test predictions cannot be scored with EM/F1.
 
 ## Generate answers
 
-Requires a CUDA GPU. The model is
+The default run uses two CUDA GPUs, with one model and process per GPU. The model is
 [Qwen3-14B](https://huggingface.co/Qwen/Qwen3-14B), loaded with 4-bit NF4,
 FP16 compute, and thinking disabled. Prompts are in Vietnamese.
 
 ```bash
 uv sync --locked --extra llm
 uv run --no-sync python -m src.main generate \
-  --split dev --limit 20 --samples 8 \
-  --output artifacts/dev-pilot.csv
+  --split train --limit 999 --samples 8 --devices cuda:0 cuda:1 \
+  --output artifacts/train-calibration.csv
 ```
 
 Each question produces one passage-grounded baseline, N answers without the
 passage, and N answers with the passage. With N=8, this is 17 generations per
-question. Omit `--limit` to process the full split. Each run overwrites its CSV.
+question. N=8 is a budget starting point, not a tuned optimum; the reference
+[paper](https://arxiv.org/abs/2509.01476) uses N=16.
+
+Passage groups are shuffled with seed 42 and selected within the question budget,
+keeping all questions from each passage together. This run selects 999 train
+questions; validation remains separate for final evaluation. Other limits may
+select fewer questions to avoid splitting a passage. Omit `--limit` for the full
+split, or use `--devices cuda:0` for one GPU. Each run overwrites its CSV.
+
+Workers process different question shards and merge their CSVs in source order.
+Seeds use original dataset indices, so changing the GPU count does not change
+the seed assigned to a question. Temporary shard CSVs are removed after merging.
 
 ## Run on Kaggle
 
 1. Upload [generate_answers.ipynb](scripts/generate_answers.ipynb) to Kaggle.
-2. Enable **GPU and Internet**.
+2. Select **GPU T4 x2** and enable **Internet**.
 3. Select **Save Version > Save & Run All**.
 
 The notebook clones the repository and installs dependencies with uv. It defaults
-to 20 dev questions with N=8; edit `GENERATION_OPTIONS` to change these settings.
-The CSV is saved to `/kaggle/working/artifacts/qwen3-14b/dev-pilot.csv` and appears
+to 999 train questions, N=8, and two GPU workers; edit `GENERATION_OPTIONS` to change
+these settings. The CSV is saved to
+`/kaggle/working/artifacts/qwen3-14b/train-calibration.csv` and appears
 in the saved run's Output tab.
 
 ## CSV output
