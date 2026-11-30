@@ -2,7 +2,7 @@
 
 Experiments on answering or abstaining (`NO_ANSWER`) in Vietnamese question
 answering using [UIT-ViQuAD 2.0](https://huggingface.co/datasets/taidng/UIT-ViQuAD2.0).
-The current code supports dataset inspection and LLM answer generation.
+The code supports dataset inspection, LLM answer generation, and CUT/CAUT calibration.
 
 ## Setup
 
@@ -35,7 +35,7 @@ FP16 compute, and thinking disabled. Prompts are in Vietnamese.
 uv sync --locked --extra llm
 uv run --no-sync python -m src.main generate \
   --split train --limit 999 --samples 8 --devices cuda:0 cuda:1 \
-  --output artifacts/train-calibration.csv
+  --output artifacts/qwen3-14b/train-calibration.csv
 ```
 
 Each question produces one passage-grounded baseline, N answers without the
@@ -79,7 +79,23 @@ Each row represents one question. Raw answers, including duplicates, are preserv
 | `ap_1` ... `ap_N` | Answers generated with the passage |
 
 The CSV uses UTF-8 BOM; read it in Python with `encoding="utf-8-sig"`.
-EM/F1 evaluation and CUT/CAUT threshold selection are not implemented yet.
+
+## Calibrate thresholds
+
+Open [scripts/calibrate.ipynb](scripts/calibrate.ipynb) on a laptop
+and select the project's `.venv` kernel after `uv sync --locked`. Run all cells,
+with `INPUT_CSV` set to the saved CSV path. It displays EM/F1, refusal
+counts, and thresholds for Baseline, Voting, CUT, and CAUT. No GPU, model
+generation, or analysis files are needed.
+
+Voting groups answers by NFC, lowercase, and whitespace normalization; tied or
+invalid candidates are refused. Scoring additionally removes punctuation and uses
+whitespace tokens. CUT/CAUT share the contextual samples. Threshold search tests
+observed scores and a refuse-all option; CAUT searches lambda from 0 to 3 by 0.1.
+F1 ties prefer smaller lambda, then smaller threshold. Scores are not clipped.
+
+These are calibration scores on the input train questions. Freeze the chosen
+settings before evaluating on validation.
 
 Model loading is adapted from the
 [ViHSD attack generator](https://github.com/24520152-ben/LLM-Generated-Multi-Level-Adversarial-Attacks-on-Vietnamese-Hate-Speech-Detection/blob/main/src/vihsd_attack/attacks/generator.py).
