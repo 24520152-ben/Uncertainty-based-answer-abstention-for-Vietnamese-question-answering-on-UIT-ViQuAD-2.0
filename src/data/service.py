@@ -1,5 +1,8 @@
 """Load UIT-ViQuAD 2.0 from Hugging Face."""
 
+from collections import defaultdict
+from random import Random
+
 from datasets import load_dataset
 
 from src.data.schemas import Example, Split
@@ -58,3 +61,35 @@ def load_split(
     if 0 < unlabeled < len(examples):
         raise ValueError(f"{split} mixes labeled and unlabeled questions")
     return examples
+
+
+def select_examples(examples: list[Example], size: int, seed: int) -> list[Example]:
+    """Select shuffled passage groups within a question budget.
+
+    Args:
+        examples: Source examples in dataset order.
+        size: Maximum number of questions to select.
+        seed: Seed used to shuffle passage groups.
+
+    Returns:
+        Selected examples in source order, keeping every passage group intact.
+
+    Raises:
+        ValueError: Size is invalid or no whole passage group fits.
+    """
+    if not 0 < size <= len(examples):
+        raise ValueError("size must be positive and no larger than the split")
+    groups = defaultdict(list)
+    for example in examples:
+        groups[example.passage].append(example)
+    groups = list(groups.values())
+    Random(seed).shuffle(groups)
+    selected = set()
+    for group in groups:
+        if len(selected) + len(group) <= size:
+            selected.update(example.id for example in group)
+        if len(selected) == size:
+            break
+    if not selected:
+        raise ValueError("No whole passage group fits the question budget")
+    return [example for example in examples if example.id in selected]
