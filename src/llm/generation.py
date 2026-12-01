@@ -63,6 +63,8 @@ def generate_answers(
     *,
     limit: int | None = None,
     devices: Sequence[str] = ("cuda:0", "cuda:1"),
+    part: int = 1,
+    parts: int = 1,
     revision: str = DATASET_REVISION,
 ) -> None:
     """Select passages, generate in parallel, and merge one output CSV.
@@ -73,6 +75,8 @@ def generate_answers(
         config: Shared sampling settings and selection seed.
         limit: Question budget for whole passage groups; None selects the split.
         devices: Distinct CUDA devices, one model and process per device.
+        part: Session part to generate, starting at one.
+        parts: Number of contiguous session parts covering the selection.
         revision: Hugging Face dataset revision.
 
     Raises:
@@ -83,10 +87,14 @@ def generate_answers(
         raise ValueError("Provide at least one device without duplicates")
     if any(not device.startswith("cuda:") for device in devices):
         raise ValueError("Devices must use explicit CUDA indices, e.g. cuda:0")
+    if not 1 <= part <= parts:
+        raise ValueError("Require 1 <= part <= parts")
     examples = load_split(split, revision=revision)
     selected = (
         select_examples(examples, limit, config.seed) if limit is not None else examples
     )
+    size = len(selected)
+    selected = selected[size * (part - 1) // parts : size * part // parts]
     if len(selected) < len(devices):
         raise ValueError("There must be at least one selected question per device")
     ids = {example.id for example in selected}
@@ -104,7 +112,7 @@ def generate_answers(
         _generate_shard(indexed, config, devices[0], output, columns)
         return
 
-    parts = [
+    shards = [
         output.with_name(f"{output.stem}.gpu-{i}.csv") for i in range(len(devices))
     ]
     context = get_context("spawn")
@@ -113,7 +121,7 @@ def generate_answers(
         for i, device in enumerate(devices):
             job = context.Process(
                 target=_generate_shard,
-                args=(indexed[i :: len(devices)], config, device, parts[i], columns),
+                args=(indexed[i :: len(devices)], config, device, shards[i], columns),
             )
             job.start()
             jobs.append(job)
@@ -133,8 +141,8 @@ def generate_answers(
             job.join()
 
     rows = {}
-    for part in parts:
-        with part.open(encoding="utf-8-sig", newline="") as saved:
+    for shard in shards:
+        with shard.open(encoding="utf-8-sig", newline="") as saved:
             for row in csv.DictReader(saved):
                 if row["id"] in rows:
                     raise RuntimeError(f"Duplicate output ID: {row['id']}")
@@ -145,6 +153,6 @@ def generate_answers(
         writer = csv.DictWriter(saved, fieldnames=columns)
         writer.writeheader()
         writer.writerows(rows[example.id] for example in selected)
-    for part in parts:
-        part.unlink()
+    for shard in shards:
+        shard.unlink()
     print(f"Saved {len(selected)} questions to {output}", flush=True)

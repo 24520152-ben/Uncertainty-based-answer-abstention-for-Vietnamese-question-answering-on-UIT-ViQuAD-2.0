@@ -1,4 +1,4 @@
-"""Score saved answers and calibrate CUT/CAUT without calling the model."""
+"""Calibrate on train and score validation without calling the model."""
 
 import csv
 import string
@@ -169,6 +169,44 @@ def _evaluate(
     )
 
 
+def _compare(
+    predictions: Sequence[Prediction],
+    examples: Sequence[Example],
+    stats: Sequence[AnswerStats],
+    cut_threshold: float,
+    caut_threshold: float,
+    weight: float,
+) -> list[MethodResult]:
+    """Score all four methods using fixed thresholds and lambda."""
+
+    def decide(stat: AnswerStats, threshold: float, weight: float) -> str:
+        score = stat.up + weight * (stat.up - stat.u0)
+        return (
+            stat.candidate
+            if stat.candidate is not None and score <= threshold
+            else NO_ANSWER
+        )
+
+    return [
+        _evaluate("Baseline", [row.baseline for row in predictions], examples),
+        _evaluate("Voting", [stat.candidate or NO_ANSWER for stat in stats], examples),
+        _evaluate(
+            "CUT",
+            [decide(stat, cut_threshold, 0.0) for stat in stats],
+            examples,
+            cut_threshold,
+            0.0,
+        ),
+        _evaluate(
+            "CAUT",
+            [decide(stat, caut_threshold, weight) for stat in stats],
+            examples,
+            caut_threshold,
+            weight,
+        ),
+    ]
+
+
 def calibrate_csv(
     path: Path, *, revision: str = DATASET_REVISION
 ) -> list[MethodResult]:
@@ -217,29 +255,36 @@ def calibrate_csv(
         if score > best + 1e-12:
             caut_threshold, weight, best = threshold, value, score
 
-    def decide(stat: AnswerStats, threshold: float, weight: float) -> str:
-        score = stat.up + weight * (stat.up - stat.u0)
-        return (
-            stat.candidate
-            if stat.candidate is not None and score <= threshold
-            else NO_ANSWER
-        )
+    return _compare(predictions, examples, stats, cut_threshold, caut_threshold, weight)
 
-    return [
-        _evaluate("Baseline", [row.baseline for row in predictions], examples),
-        _evaluate("Voting", candidates, examples),
-        _evaluate(
-            "CUT",
-            [decide(stat, cut_threshold, 0.0) for stat in stats],
-            examples,
-            cut_threshold,
-            0.0,
-        ),
-        _evaluate(
-            "CAUT",
-            [decide(stat, caut_threshold, weight) for stat in stats],
-            examples,
-            caut_threshold,
-            weight,
-        ),
-    ]
+
+def evaluate_csv(
+    paths: Sequence[Path],
+    *,
+    cut_threshold: float,
+    caut_threshold: float,
+    weight: float,
+    revision: str = DATASET_REVISION,
+) -> list[MethodResult]:
+    """Score validation predictions using settings frozen on train.
+
+    Args:
+        paths: Session CSVs covering the full validation split exactly once.
+        cut_threshold: CUT threshold selected on train.
+        caut_threshold: CAUT threshold selected on train.
+        weight: CAUT lambda selected on train.
+        revision: Dataset snapshot used to generate the CSV.
+
+    Returns:
+        Baseline, Voting, CUT, and CAUT validation results without tuning.
+
+    Raises:
+        ValueError: CSV columns are invalid or validation IDs are missing/repeated.
+    """
+    predictions = [row for path in paths for row in _read_predictions(path)]
+    dev = {example.id: example for example in load_split("dev", revision=revision)}
+    if len(predictions) != len(dev) or {row.id for row in predictions} != set(dev):
+        raise ValueError("Validation CSVs must cover every validation ID exactly once")
+    examples = [dev[row.id] for row in predictions]
+    stats = [answer_stats(row.a0, row.ap) for row in predictions]
+    return _compare(predictions, examples, stats, cut_threshold, caut_threshold, weight)

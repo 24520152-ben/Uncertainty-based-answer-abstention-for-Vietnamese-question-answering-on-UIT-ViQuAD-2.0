@@ -41,6 +41,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     generate.add_argument("--seed", type=int, default=42)
     generate.add_argument("--max-new-tokens", type=int, default=512)
     generate.add_argument("--devices", nargs="+", default=["cuda:0", "cuda:1"])
+    generate.add_argument(
+        "--part", type=int, default=1, help="Session part, starting at 1"
+    )
+    generate.add_argument("--parts", type=int, default=1, help="Total session parts")
     generate.add_argument("--revision", default=data_service.DATASET_REVISION)
     args = parser.parse_args(argv)
     if args.command == "inspect" and len(set(args.split)) != len(args.split):
@@ -57,6 +61,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 config,
                 limit=args.limit,
                 devices=args.devices,
+                part=args.part,
+                parts=args.parts,
                 revision=args.revision,
             )
             return 0

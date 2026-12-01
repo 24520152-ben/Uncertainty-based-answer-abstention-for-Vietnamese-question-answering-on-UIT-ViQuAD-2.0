@@ -97,5 +97,22 @@ F1 ties prefer smaller lambda, then smaller threshold. Scores are not clipped.
 These are calibration scores on the input train questions. Freeze the chosen
 settings before evaluating on validation.
 
+## Evaluate validation
+
+Run [generate_validation.ipynb](scripts/generate_validation.ipynb) on Kaggle with
+**GPU T4 x2** and **Internet** enabled. Use **Save Version > Save & Run All**.
+Run four separate sessions, setting `PART` to 1, 2, 3, then 4. Each session uses
+both GPUs for 953 or 954 questions, with the same model, N=8, and sampling settings
+used for train calibration. The four parts cover all 3,814 validation questions
+without overlap. Seeds retain their original dataset indices across sessions.
+Each session saves `/kaggle/working/artifacts/qwen3-14b/validation-part-{PART}.csv`.
+
+Download all four CSVs to `artifacts/qwen3-14b/`, then run
+[evaluate.ipynb](scripts/evaluate.ipynb) locally with the project's `.venv` kernel.
+It scores all saved validation questions using frozen CUT/CAUT settings and does
+not tune on validation. The notebook uses the thresholds from the 999-question
+train run: CUT=0.625, CAUT=0.475, lambda=0.1. Update them only if train calibration
+changes.
+
 Model loading is adapted from the
 [ViHSD attack generator](https://github.com/24520152-ben/LLM-Generated-Multi-Level-Adversarial-Attacks-on-Vietnamese-Hate-Speech-Detection/blob/main/src/vihsd_attack/attacks/generator.py).
