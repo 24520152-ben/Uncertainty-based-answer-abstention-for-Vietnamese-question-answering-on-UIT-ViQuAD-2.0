@@ -1,0 +1,429 @@
+% !TeX program = tectonic
+% Build: cd artifacts/paper && tectonic --synctex main.tex
+% Official ACL styles: https://github.com/acl-org/acl-style-files
+\documentclass[11pt]{article}
+\usepackage[preprint]{acl}
+\usepackage{fontspec}
+\setmainfont{texgyretermes}[
+  Extension=.otf, UprightFont=*-regular, BoldFont=*-bold,
+  ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+\setsansfont{texgyreheros}[
+  Extension=.otf, UprightFont=*-regular, BoldFont=*-bold,
+  ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+\setmonofont{lmmono10-regular.otf}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{xurl}
+\usepackage{etoolbox}
+\renewcommand{\abstractname}{Tóm tắt}
+\renewcommand{\refname}{Tài liệu tham khảo}
+\renewcommand{\figurename}{Hình}
+\renewcommand{\tablename}{Bảng}
+\patchcmd{\thebibliography}{References}{Tài liệu tham khảo}{}{}
+\newcommand{\noanswer}{\texttt{NO\_ANSWER}}
+\newcommand{\cut}{\textsc{cut}}
+\newcommand{\caut}{\textsc{caut}}
+\newcommand{\counta}{\operatorname{count}}
+
+\title{Độ đồng thuận chưa đủ: Đánh giá ngưỡng từ chối\\
+  thích ứng ngữ cảnh cho hỏi đáp tiếng Việt}
+\author{Tác giả ẩn danh}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+So sánh độ đồng thuận của mô hình ngôn ngữ trước và sau khi đọc đoạn văn có giúp quyết định trả lời hay từ chối tốt hơn không? Chúng tôi khảo sát câu hỏi này trên UIT-ViQuAD~2.0 với Qwen3-14B, không tinh chỉnh trọng số. Bốn phương pháp được so sánh gồm trả lời trực tiếp, bỏ phiếu theo đáp án phổ biến nhất, ngưỡng bất định theo ngữ cảnh (CUT), và quy tắc đề xuất kết hợp bất định khi có ngữ cảnh với mức thay đổi bất định (CAUT). Các ngưỡng được chọn trên 999 câu train, sau đó cố định khi đánh giá 3.814 câu validation. Baseline đạt F1~72,10, cao hơn CUT~71,22 và CAUT~70,91. CAUT tăng nhẹ Exact Match nhưng từ chối nhầm thêm 39 câu có đáp án để đổi lấy 14 lần từ chối đúng so với CUT. Ngoài ra, 455 câu được gán nhãn không có đáp án vẫn nhận cùng một đáp án không phải từ chối trong cả tám lần lấy mẫu có ngữ cảnh. Kết quả cho thấy giới hạn của độ đồng thuận bề mặt khi dùng làm tín hiệu hỗ trợ bởi đoạn văn; quy tắc thích ứng đề xuất chưa cải thiện F1 đọc hiểu trong cấu hình được khảo sát.
+\end{abstract}
+
+\section{Giới thiệu}
+
+Trong đọc hiểu dựa trên đoạn văn, mô hình cần quyết định cả \emph{trả lời gì} lẫn \emph{đoạn văn có đủ thông tin để trả lời hay không}. Một cụm từ có vẻ hợp lý vẫn có thể không trả lời được câu hỏi theo nội dung được cung cấp. Ngược lại, mô hình có thể từ chối dù đáp án đã xuất hiện trong đoạn văn. Việc bổ sung câu hỏi không có đáp án vào các bộ dữ liệu đọc hiểu giúp đánh giá trực tiếp hai khả năng này \citep{rajpurkar-etal-2018-know}.
+
+Đối với tiếng Việt, UIT-ViQuAD cung cấp bộ dữ liệu đọc hiểu dựa trên các đoạn văn Wikipedia \citep{nguyen-etal-2020-vietnamese}. UIT-ViQuAD~2.0 mở rộng bài toán với câu hỏi không thể trả lời từ đoạn văn đi kèm \citep{nguyen2022vimrc}. Khi đó, tính đúng đắn được xác định theo nguồn thông tin được cho: một đáp án có thể đúng theo kiến thức thế giới nhưng vẫn sai nếu đoạn văn không hỗ trợ nó.
+
+Lấy mẫu nhiều lần từ cùng một mô hình ngôn ngữ lớn (LLM) cung cấp một tín hiệu bất định đơn giản. Những câu trả lời thay đổi nhiều gợi ý mức đồng thuận thấp; việc lặp lại cùng đáp án gợi ý mức đồng thuận cao. Tuy nhiên, đồng thuận không tự bảo đảm đáp án đúng hoặc được đoạn văn hỗ trợ. Vấn đề càng đáng chú ý khi so sánh hai điều kiện chỉ có câu hỏi và có thêm đoạn văn: ngữ cảnh có thể làm bất định giảm, tăng, hoặc dẫn mô hình đến một đáp án sai nhưng nhất quán.
+
+\citet{zhou2025refusal} nghiên cứu quan hệ giữa kiến thức bên trong, thông tin bên ngoài và khả năng từ chối của mô hình có tăng cường truy hồi. Dựa trên ý tưởng so sánh bất định trước và sau khi bổ sung ngữ cảnh, chúng tôi đề xuất quy tắc tuyến tính \emph{Context-Adaptive Uncertainty Thresholding} (CAUT) cho thiết lập đơn giản hơn: mỗi câu hỏi có một đoạn văn cố định, không truy hồi và không huấn luyện thêm để từ chối. Đáp án cuối luôn lấy từ nhánh có đoạn văn, không thay bằng đáp án chỉ dựa trên trí nhớ của LLM.
+
+Nghiên cứu đặt câu hỏi liệu tín hiệu bất định ở điều kiện không có đoạn văn có cải thiện quyết định so với trả lời trực tiếp hoặc chỉ dùng bất định có ngữ cảnh hay không. Chúng tôi dùng Qwen3-14B ở chế độ không suy luận \citep{qwen2025modelcard}, chọn tham số trên một phần train được lấy theo nhóm đoạn văn và giữ cố định khi đánh giá validation. Kết quả là âm đối với mục tiêu chính: CAUT giảm F1 so với cả baseline và ngưỡng chỉ có ngữ cảnh. Mức tăng nhỏ của Exact Match không làm thay đổi kết luận này.
+
+Nghiên cứu đặc tả quy tắc từ chối có thể tái lập, so sánh bốn chính sách và phân tích suy giảm qua các quyết định thay đổi cùng đáp án sai có độ đồng thuận cao. Phạm vi kết luận giới hạn ở một mô hình và một seed; lần quan sát trước một pilot validation được công bố trong thiết lập thí nghiệm.
+
+\section{Nghiên cứu liên quan}
+
+\paragraph{Đọc hiểu với câu hỏi không có đáp án.}
+SQuAD~2.0 yêu cầu hệ thống nhận biết khi đoạn văn không chứa câu trả lời \citep{rajpurkar-etal-2018-know}. UIT-ViQuAD~2.0 đưa sự phân biệt tương tự vào đọc hiểu tiếng Việt \citep{nguyen2022vimrc}. Chúng tôi sử dụng một bản mirror trên Hugging Face với revision cố định và báo cáo thống kê thực tế của snapshot đó. Thiết lập sinh đáp án và giao thức chấm điểm ở đây khác với cuộc thi gốc, nên không so sánh trực tiếp các điểm số với bảng xếp hạng của cuộc thi.
+
+\paragraph{Dự đoán có từ chối và độ bất định.}
+\citet{kamath-etal-2020-selective} khảo sát hỏi đáp có từ chối dưới dịch chuyển miền, nhằm trả lời nhiều câu nhất trong khi duy trì độ chính xác cao. Mục tiêu bao phủ--độ chính xác này khác với F1 đọc hiểu trung bình của chúng tôi, trong đó từ chối đúng trên câu không có đáp án cũng được tính điểm. Các phương pháp bất định ngữ nghĩa gom đầu ra theo ý nghĩa để tách biến đổi diễn đạt khỏi khác biệt nội dung \citep{farquhar2024semantic}. Nghiên cứu hiện tại dùng nhóm văn bản sau chuẩn hóa, không dùng phân cụm ngữ nghĩa hay mô hình dự đoán độ đúng. Lựa chọn này dễ kiểm tra nhưng nhạy với biến thể bề mặt và lỗi nhất quán.
+
+\paragraph{Từ chối phụ thuộc ngữ cảnh.}
+\citet{zhou2025refusal} xem xét đồng thời bất định và hành vi từ chối khi mô hình nhận thông tin bên ngoài. Công trình này dùng truy hồi, phân tích trạng thái kiến thức và các mô hình có huấn luyện liên quan đến từ chối. Chúng tôi kế thừa động cơ so sánh hai trạng thái có/không có ngữ cảnh, không tái hiện toàn bộ quy trình hai giai đoạn của họ. Trong bài toán đoạn văn cố định, kiến thức tham số không đủ để chấp nhận đáp án khi đoạn văn thiếu thông tin; vì vậy CAUT là một quy tắc được đề xuất riêng cho thiết lập này.
+
+\section{Phương pháp}
+\label{sec:methods}
+
+\subsection{Bài toán và các đầu ra được lấy mẫu}
+
+Với câu hỏi $q$ và đoạn văn $p$, hệ thống trả một đáp án ngắn hoặc ký hiệu từ chối $\bot$, được lưu thành \noanswer. Chúng tôi sinh một đáp án có đoạn văn $b$ cho baseline và hai danh sách mẫu ngẫu nhiên:
+\begin{align}
+A_0 &= (a_{0,1},\ldots,a_{0,N}),\\
+A_p &= (a_{p,1},\ldots,a_{p,N}).
+\end{align}
+Ở điều kiện chỉ có câu hỏi, mô hình được dùng kiến thức sẵn có và được phép từ chối. Ở điều kiện có đoạn văn, prompt yêu cầu chỉ trả lời theo $p$ và xuất \noanswer\ khi không đủ thông tin. Baseline và $A_p$ dùng cùng prompt, cùng cấu hình giải mã, nhưng là các lần sinh độc lập. Nhãn và đáp án chuẩn không xuất hiện trong prompt. Thiết lập không có bộ truy hồi, tài liệu bên ngoài hoặc LLM chấm đáp án.
+
+\subsection{Độ đồng thuận và bất định}
+
+Hàm $h(a)$ chuẩn hóa Unicode NFC, chuyển chữ thường, loại khoảng trắng ở hai đầu và gộp khoảng trắng liên tiếp. Khi bỏ phiếu, dấu câu vẫn được giữ. Các chuỗi giống nhau sau chuẩn hóa thuộc cùng một nhóm, bao gồm chuỗi từ chối và chuỗi rỗng. Danh sách giữ nguyên số lần xuất hiện trùng. Chúng tôi tính:
+\begin{equation}
+U(A)=1-\frac{\max_a\counta_A(a)}{N}.
+\label{eq:uncertainty}
+\end{equation}
+Từ đó,
+\begin{equation}
+U_0=U(A_0),\quad U_p=U(A_p),\quad \Delta U=U_p-U_0.
+\end{equation}
+Đây là thước đo mức thiếu đồng thuận của các mẫu, không phải xác suất lỗi đã được hiệu chuẩn. Với $N$ mẫu, $0\leq U\leq1-1/N$ và các giá trị cách nhau $1/N$. Khi $N=8$, bước thay đổi là $0{,}125$. Cả từ chối đồng thuận và trả cùng một đáp án không phải từ chối đều có $U=0$.
+
+\subsection{Ứng viên chung cho các phương pháp}
+
+Từ $A_p$, chọn nhóm không rỗng và không phải từ chối có số phiếu cao nhất duy nhất:
+\begin{equation}
+a^*=\mathop{\arg\max}_{a\notin\{\bot,\epsilon\}}\counta_{A_p}(a).
+\end{equation}
+Ứng viên chỉ hợp lệ khi tồn tại duy nhất và thỏa mãn
+\begin{equation}
+\counta_{A_p}(a^*)>\counta_{A_p}(\bot).
+\label{eq:valid}
+\end{equation}
+Nếu các nhóm đáp án đồng hạng hoặc số phiếu từ chối không thấp hơn ứng viên, hệ thống từ chối. Ứng viên không bắt buộc chiếm hơn một nửa số mẫu: đây là chọn nhóm phổ biến nhất kèm điều kiện vượt phiếu từ chối. Đầu ra là chuỗi gốc xuất hiện đầu tiên trong nhóm thắng. Phương pháp Voting trả ứng viên hợp lệ, ngược lại xuất \noanswer. CUT và CAUT dùng đúng ứng viên và danh sách $A_p$ này.
+
+\subsection{CUT và CAUT}
+
+\emph{Contextual Uncertainty Thresholding} (CUT) sử dụng bất định khi có đoạn văn:
+\begin{equation}
+S_{\mathrm{CUT}}=U_p.
+\end{equation}
+Quy tắc CAUT đề xuất bổ sung mức thay đổi bất định:
+\begin{align}
+S_{\mathrm{CAUT}}&=U_p+\lambda\Delta U\nonumber\\
+&=(1+\lambda)U_p-\lambda U_0,\quad\lambda\geq0.
+\label{eq:caut}
+\end{align}
+Hai phương pháp quyết định theo cùng một dạng:
+\begin{equation}
+D_M=\begin{cases}
+a^*,&\operatorname{valid}(a^*)\land S_M\leq\tau_M,\\
+\bot,&\text{ngược lại},
+\end{cases}
+\label{eq:decision}
+\end{equation}
+trong đó $M\in\{\mathrm{CUT},\mathrm{CAUT}\}$. Với cùng $U_p$, mức giảm bất định lớn hơn làm điểm CAUT thấp hơn. Khi $\lambda=0$ và các ngưỡng bằng nhau, CAUT trở thành CUT. Điểm không bị cắt về $[0,1]$: với $\lambda$ cố định, miền có thể đạt trải từ $-\lambda(1-1/N)$ đến $(1+\lambda)(1-1/N)$.
+
+Quy tắc này không xác minh đoạn văn hỗ trợ ứng viên. Chẳng hạn, $U_p=0$ dẫn đến $S_{\mathrm{CAUT}}=-\lambda U_0\leq0$. Do đó, một ứng viên đồng thuận hợp lệ sẽ được chấp nhận ở mọi ngưỡng không âm. Hệ quả thực nghiệm được phân tích ở Mục~\ref{sec:analysis}.
+
+\subsection{Chọn tham số trên tập hiệu chuẩn}
+
+Chúng tôi tối ưu F1 đọc hiểu trung bình trên 999 câu train dành cho hiệu chuẩn quyết định. Với CUT, các ngưỡng ứng viên là những điểm khác nhau quan sát được trên các mẫu có ứng viên hợp lệ, cộng lựa chọn từ chối tất cả biểu diễn bằng $-\infty$. Với CAUT, tìm $\lambda\in\{0;0{,}1;\ldots;3\}$ và thử các ngưỡng quan sát được tương ứng với từng hệ số. Các giá trị này xét đủ mọi thay đổi quyết định trên tập hiệu chuẩn theo điều kiện $S\leq\tau$; không cần giới hạn bằng lưới ngưỡng cố định trong $[0,1]$.
+
+Với mỗi hệ số, thuật toán sắp tăng các nhóm có cùng điểm, bắt đầu từ chính sách từ chối tất cả rồi cập nhật tổng F1. Nếu chấp nhận ứng viên $i$ làm điểm câu đó đổi từ $r_i$ thành $f_i$, lượng cập nhật là $f_i-r_i$, với $r_i=1$ trên câu không có đáp án và $0$ trên câu có đáp án. Các câu cùng điểm được cập nhật đồng thời. Khi hòa, ưu tiên ngưỡng nhỏ hơn; giữa các hệ số, ưu tiên $\lambda$ nhỏ hơn trước. Mã coi chênh lệch dưới $10^{-12}$ là hòa. Việc tìm kiếm tái sử dụng đầu ra đã lưu, không gọi lại LLM. Kết quả validation đầy đủ không được dùng để chọn lại tham số.
+
+\section{Thiết lập thí nghiệm}
+
+\subsection{Dữ liệu và giao thức phân chia}
+
+Chúng tôi tải \texttt{taidng/UIT-ViQuAD2.0} từ Hugging Face \citep{taidngviquad}, khóa revision nêu ở Phụ lục~\ref{app:reproducibility}. Bảng~\ref{tab:data} phản ánh snapshot được tải, không thay thế thống kê trong công bố gốc. Split test thiếu gold (\texttt{answers=null}); nhãn mặc định \texttt{False} của mirror không được xem là nhãn hợp lệ. Nghiên cứu đánh giá trên validation, gọi là \texttt{dev} trong mã, không báo cáo như kết quả test chính thức.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+Tập & Tổng & Có đáp án & Không có\\
+\midrule
+Train & 28.454 & 19.238 & 9.216\\
+Hiệu chuẩn & 999 & 684 & 315\\
+Validation & 3.814 & 2.653 & 1.161\\
+Test & 7.301 & \multicolumn{2}{c}{Chưa có nhãn chuẩn}\\
+\bottomrule
+\end{tabular}
+\caption{Thống kê snapshot Hugging Face. Tập hiệu chuẩn là một phần của train, không phải split nguồn bổ sung.}
+\label{tab:data}
+\end{table}
+
+Tập hiệu chuẩn gồm 144 nhóm đoạn văn nguyên vẹn. Chúng tôi gom các câu train có đoạn văn giống hệt nhau, xáo trộn nhóm bằng seed 42 của Python, rồi lần lượt nhận trọn nhóm nếu còn vừa ngân sách 999 câu. Với snapshot này, số câu được chọn đúng bằng ngân sách. Phần train còn lại gồm 27.455 câu dành cho phát triển prompt. Không có đoạn văn trùng nguyên văn giữa train và validation; validation gồm 557 đoạn văn khác nhau. Phép nhóm không tách cùng một đoạn văn giữa hiệu chuẩn và phần train còn lại, nhưng không bảo đảm độc lập ở cấp bài viết nguồn.
+
+Một pilot 20 câu thuộc ba đoạn văn validation đã từng được xem để kiểm tra pipeline và thử ngưỡng mang tính chẩn đoán. Các ngưỡng báo cáo được tìm trên train, không lấy từ pilot; tuy nhiên, validation không phải tập hoàn toàn chưa được quan sát. Chúng tôi giữ nguyên toàn bộ validation và công bố lần tiếp xúc này. Không điều chỉnh lại tham số sau khi có kết quả đầy đủ.
+
+\subsection{Mô hình và cấu hình sinh}
+
+Thí nghiệm dùng \texttt{Qwen/Qwen3-14B} \citep{qwen2025modelcard} với revision cố định, không tinh chỉnh trọng số. Mô hình được nạp bằng lượng tử hóa NormalFloat 4-bit (NF4) và double quantization \citep{dettmers2023qlora}, tính toán FP16, cùng scaled dot-product attention. Chúng tôi chỉ dùng kỹ thuật lượng tử hóa để giảm bộ nhớ, không huấn luyện LoRA. Chế độ suy luận được tắt qua \texttt{enable\_thinking=False}. Các tham số gồm $N=8$, temperature $0{,}7$, top-$p=0{,}8$, top-$k=20$ và tối đa 512 token mới mỗi lượt. Prompt tiếng Việt được ghi đầy đủ ở Phụ lục~\ref{app:prompts}.
+
+Baseline được lấy mẫu ngẫu nhiên, không giải mã tham lam, và dùng cùng cấu hình với hai điều kiện lấy mẫu. Mỗi lượt có seed riêng xác định từ seed tổng 42 và chỉ số câu trong split gốc. $N=8$ là lựa chọn theo ngân sách, chưa được tối ưu bằng khảo sát nhiều số mẫu. Trong khi đó, \citet{zhou2025refusal} sử dụng 16 mẫu ở temperature $0{,}5$; thiết lập hiện tại không tái hiện cùng cấu hình đó.
+
+Quá trình sinh dùng hai GPU T4 trên Kaggle, mỗi GPU giữ một bản mô hình và xử lý các câu khác nhau. Tập hiệu chuẩn chia thành hai phần 500 và 499 câu. Validation được chạy trong bốn phiên độc lập gồm 953, 954, 953 và 954 câu; mỗi phiên vẫn dùng cả hai GPU. Việc chia phiên giữ chỉ số gốc nên không đổi seed được gán. Khi đánh giá, các CSV được kiểm tra để mỗi ID validation xuất hiện đúng một lần.
+
+Đầu ra được lưu nguyên văn, gồm chuỗi rỗng, mẫu trùng và đáp án dừng tại giới hạn 512 token. Không sinh lại chỉ vì đáp án chạm trần. CSV không lưu thông tin kết thúc ở mức token, nên không đủ để đo tỷ lệ bị cắt; các chuỗi được chấm đúng như đã sinh. Cùng cấu hình và cùng ứng viên giúp quy các thay đổi giữa CUT và CAUT về quy tắc quyết định trên những đầu ra này. So sánh với baseline còn bao gồm khác biệt do một lượt sinh riêng.
+
+\subsection{Chỉ số đánh giá}
+
+Chúng tôi báo cáo Exact Match (EM) và F1 token trung bình trên toàn bộ câu, ở thang 0--100. Ngoài chuẩn hóa dùng cho bỏ phiếu, bước chấm điểm loại dấu câu ASCII và các ký tự Unicode thuộc nhóm dấu câu, rồi gộp khoảng trắng. Không loại mạo từ tiếng Anh và không dùng bộ tách từ tiếng Việt: token được phân cách bằng khoảng trắng. Chuỗi \noanswer\ sau chuẩn hóa được đổi thành rỗng; dự đoán rỗng khác cũng được tính là từ chối. Nếu có nhiều đáp án chuẩn, mỗi chỉ số lấy điểm cao nhất theo từng đáp án. Dự đoán rỗng trên câu không có đáp án nhận 1; dự đoán không rỗng trên câu đó nhận 0. Đây là giao thức chấm đầu ra sinh của mã nguồn, không khẳng định tương đương số học với bộ chấm khác.
+
+Chúng tôi báo cáo thêm F1 trên câu có đáp án, số từ chối đúng trên câu không có đáp án, và số từ chối nhầm trên câu có đáp án. Mục tiêu chọn tham số là F1 đọc hiểu trung bình, không phải F1 phân loại từ chối. Với câu không có đáp án, EM và F1 đều bằng chỉ báo từ chối đúng.
+
+\section{Kết quả}
+
+\subsection{Hiệu chuẩn và tham số được cố định}
+
+Bảng~\ref{tab:calibration} trình bày kết quả trên tập hiệu chuẩn. Các tham số được chọn là $\tau_{\mathrm{CUT}}=0{,}625$, $\tau_{\mathrm{CAUT}}=0{,}475$ và $\lambda=0{,}1$. CAUT tăng F1 so với CUT chỉ khoảng $0{,}10$ điểm, vẫn thấp hơn baseline. Họ chính sách của CAUT chứa CUT khi $\lambda=0$, nên mức tăng không âm trên tập dùng để tìm tham số là hệ quả dự kiến của tìm kiếm, không phải bằng chứng về khả năng tổng quát hóa.
+
+\begin{table}[t]
+\centering
+\begin{tabular}{lrr}
+\toprule
+Phương pháp & EM & F1\\
+\midrule
+Baseline & 45,45 & \textbf{66,90}\\
+Voting & 45,35 & 66,11\\
+CUT & 45,35 & 66,11\\
+CAUT & \textbf{45,55} & 66,21\\
+\bottomrule
+\end{tabular}
+\caption{Kết quả trên 999 câu train dùng cho hiệu chuẩn. Ngưỡng được chọn trên chính các câu này; đây không phải kết quả trên tập đánh giá độc lập.}
+\label{tab:calibration}
+\end{table}
+
+\subsection{Kết quả validation}
+
+Với tham số đã cố định, baseline đạt F1 cao nhất, $72{,}10$ (Bảng~\ref{tab:validation}). CUT đạt $71{,}22$ và CAUT đạt $70{,}91$: CAUT giảm $0{,}31$ điểm so với CUT và $1{,}19$ điểm so với baseline. CAUT có EM cao nhất, $54{,}64$, nhưng chỉ tăng khoảng $0{,}10$ điểm so với CUT và $0{,}26$ điểm so với baseline. Hai chỉ số ưu tiên những chính sách khác nhau; theo mục tiêu F1 đã chọn, kết quả chưa ủng hộ cải thiện của CAUT.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Phương pháp & EM & F1 & TCĐ & TCN\\
+\midrule
+Baseline & 54,38 & \textbf{72,10} & 548 & 70\\
+Voting & 54,54 & 71,22 & 571 & 151\\
+CUT & 54,54 & 71,22 & 571 & 151\\
+CAUT & \textbf{54,64} & 70,91 & 585 & 190\\
+\bottomrule
+\end{tabular}
+\caption{Kết quả trên 3.814 câu validation. TCĐ: từ chối đúng trong 1.161 câu không có đáp án; TCN: từ chối nhầm trong 2.653 câu có đáp án. Ngưỡng được cố định từ train.}
+\label{tab:validation}
+\end{table}
+
+Voting và CUT trả cùng đầu ra trên cả 3.814 câu validation, không chỉ bằng nhau về điểm tổng. Có 3.092 ứng viên có ngữ cảnh hợp lệ; không ứng viên nào có $U_p>0{,}625$. Câu duy nhất có $U_p=0{,}75$ đã có ứng viên không hợp lệ và bị Voting từ chối. Do đó, ngưỡng CUT được chọn không thêm lần từ chối nào ngoài bước kiểm tra ứng viên trên split này.
+
+Kết quả theo nhãn làm rõ chi phí của việc từ chối thêm (Bảng~\ref{tab:groups}). So với CUT, CAUT tăng tỷ lệ từ chối đúng từ $49{,}18\%$ lên $50{,}39\%$, nhưng giảm F1 trên câu có đáp án từ $80{,}86$ xuống $79{,}89$. Tỷ lệ từ chối nhầm tăng từ $5{,}69\%$ lên $7{,}16\%$. Baseline duy trì F1 trên câu có đáp án ở mức $83{,}00$, đồng thời chỉ từ chối $2{,}64\%$ số câu trong nhóm này.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+Phương pháp & F1 có đáp án & TCĐ (\%) & TCN (\%)\\
+\midrule
+Baseline & \textbf{83,00} & 47,20 & \textbf{2,64}\\
+Voting / CUT & 80,86 & 49,18 & 5,69\\
+CAUT & 79,89 & \textbf{50,39} & 7,16\\
+\bottomrule
+\end{tabular}
+\caption{Phân tích theo nhóm validation. F1 và tỷ lệ TCĐ càng cao càng tốt; tỷ lệ TCN càng thấp càng tốt.}
+\label{tab:groups}
+\end{table}
+
+\section{Phân tích}
+\label{sec:analysis}
+
+\subsection{Vì sao F1 giảm nhưng EM tăng?}
+
+CAUT thay đổi 53 đầu ra của CUT, tất cả từ trả lời sang từ chối. Trong đó, 14 lần là từ chối đúng trên câu không có đáp án. Có 39 lần từ chối câu có đáp án, trong đó mười đáp án trước đó khớp chính xác với gold. Vì vậy, thay đổi EM là
+\begin{equation}
+100\frac{14-10}{3814}=+0{,}105\text{ điểm}.
+\end{equation}
+Tuy nhiên, 39 đáp án bị loại trước đó đóng góp tổng cộng $25{,}739$ đơn vị F1 token. Điểm khớp một phần vẫn có giá trị dù đáp án chưa đạt EM. Khi từ chối, phần điểm này mất đi, dẫn tới
+\begin{equation}
+100\frac{14-25{,}739}{3814}=-0{,}308\text{ điểm F1}.
+\end{equation}
+Phân rã này giải thích khác biệt giữa hai chỉ số mà không cần giả định chất lượng sinh đáp án thay đổi: hai chính sách dùng cùng ứng viên, chỉ khác ở việc chấp nhận hay loại bỏ chúng.
+
+Ví dụ, câu hỏi về thời điểm tỉnh Québec được chia làm hai vùng có đáp án chuẩn và đầu ra CUT đều là ``1791''. Với $U_p=0{,}5$ và $U_0=0$, CAUT tính điểm $0{,}55$, vượt ngưỡng $0{,}475$, rồi từ chối một đáp án đúng. Ngược lại, một câu được gán nhãn không có đáp án về con sông lớn chảy qua Kenya nhận ứng viên ``Sông Nin'', với $U_p=0{,}5$ và $U_0=0{,}375$. Điểm $0{,}5125$ dẫn tới một lần từ chối đúng. Các ví dụ minh họa hai hướng tác động, không phải kiểm định thủ công toàn bộ nhãn dữ liệu.
+
+\subsection{Đồng thuận không xác minh được hỗ trợ}
+
+Hình~\ref{fig:uncertainty} cho thấy bất định có ngữ cảnh tập trung mạnh tại 0: 3.082 trong 3.814 câu ($80{,}81\%$) có tám đầu ra chuẩn hóa giống nhau. Số này gồm cả đáp án lẫn từ chối đồng thuận. Trong nhóm không có đáp án, 455 câu vẫn nhận một đáp án không phải từ chối đồng thuận, chiếm $39{,}19\%$ toàn bộ nhóm không có đáp án.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth, height=5.7cm,
+  ybar,bar width=5pt,ymin=0,ymax=100,
+  symbolic x coords={0,.125,.25,.375,.5,.625,.75},
+  xtick=data,xticklabels={{0},{0,125},{0,25},{0,375},{0,5},{0,625},{0,75}},
+  xticklabel style={font=\scriptsize},yticklabel style={font=\small},
+  xlabel={Bất định có ngữ cảnh $U_p$},ylabel={Tỷ lệ trong nhóm (\%)},
+  label style={font=\small},
+  legend style={font=\scriptsize,draw=none,at={(0.98,0.98)},anchor=north east},
+  ymajorgrids=true,grid style={gray!20},enlarge x limits=0.11,
+]
+\addplot[fill=blue!55!black,draw=none] coordinates {
+  (0,78.8541) (.125,4.2970) (.25,5.5409) (.375,6.7848)
+  (.5,3.5055) (.625,.9800) (.75,.0377)};
+\addplot[fill=orange!80!black,draw=none] coordinates {
+  (0,85.2713) (.125,2.2394) (.25,3.7898) (.375,4.9096)
+  (.5,2.7562) (.625,1.0336) (.75,0)};
+\legend{Có đáp án ($n=2.653$),Không có đáp án ($n=1.161$)}
+\end{axis}
+\end{tikzpicture}
+\caption{Phân bố $U_p$ trên validation, tính tỷ lệ riêng trong từng nhóm nhãn. Bất định bằng 0 bao gồm cả từ chối đồng thuận. Trong 990 câu không có đáp án tại $U_p=0$, có 455 câu nhận đáp án không phải từ chối đồng thuận.}
+\label{fig:uncertainty}
+\end{figure}
+
+Cả 455 ứng viên đồng thuận này đều được hai chính sách ngưỡng chấp nhận. Với CAUT, $U_p=0$ kéo theo $S_{\mathrm{CAUT}}=-0{,}1U_0\leq0<0{,}475$. Do đó, bất định chỉ có câu hỏi không thể giúp từ chối các mẫu này dưới quy tắc đã tìm được. Bất định giảm mạnh cũng có thể phản ánh một đáp án nhất quán nhưng không được hỗ trợ, thay vì khai thác đúng bằng chứng. Trong 576 câu không có đáp án mà CAUT vẫn trả lời, 455 câu ($78{,}99\%$) thuộc nhóm đồng thuận này.
+
+Đây là điểm mù của hàm điểm hiện tại với ngưỡng dương, không chứng minh mọi cách từ chối dựa trên bất định đều thất bại. Gom nhóm ngữ nghĩa có thể xử lý khác biệt diễn đạt, nhưng tự nó không làm các đáp án sai giống hệt nhau trở nên bất định. Một phép kiểm tra bằng chứng hỗ trợ hoặc tín hiệu nhạy với độ đúng sẽ kiểm nghiệm giả thuyết khác.
+
+\subsection{Độ bất định của chênh lệch điểm số}
+
+Sau khi cố định các chính sách, chúng tôi thực hiện phân tích khám phá bằng 10.000 lần bootstrap ghép cặp theo 557 nhóm đoạn văn validation, với seed 2026. Mỗi lần lấy lại 557 đoạn văn có hoàn lại, giữ toàn bộ câu hỏi của chúng, rồi tính chênh lệch điểm trung bình theo câu. Việc lấy mẫu theo đoạn văn giữ sự phụ thuộc giữa các câu cùng nguồn. Khoảng phân vị $95\%$ cho chênh lệch F1 là $[-0{,}61;-0{,}01]$ khi lấy CAUT trừ CUT và $[-1{,}74;-0{,}64]$ khi lấy CAUT trừ baseline. Các khoảng tương ứng của EM là $[-0{,}16;0{,}37]$ và $[-0{,}34;0{,}86]$.
+
+Các khoảng này mô tả độ nhạy khi lấy mẫu lại những đoạn văn đã quan sát, với đầu ra và ngưỡng được giữ cố định. Chúng không bao gồm biến thiên do seed sinh, lựa chọn tập hiệu chuẩn, phụ thuộc ở cấp bài viết hoặc lần tiếp xúc pilot. Vì vậy, đây là mô tả bất định có điều kiện trên thí nghiệm hiện tại, không phải bằng chứng về ưu hoặc nhược thế phổ quát trên nhiều LLM.
+
+\section{Thảo luận}
+
+Nhánh chỉ có câu hỏi cung cấp tín hiệu đo được nhưng tín hiệu đó không nhất thiết phù hợp với khả năng trả lời theo đoạn văn. $U_0$ thấp có thể do mô hình nhất quán biết đáp án, đoán sai hoặc từ chối. Tương tự, $U_p$ thấp có thể phản ánh trích xuất đúng hoặc bám vào một thực thể có vẻ liên quan. Hiệu tuyến tính giữa hai đại lượng không phân biệt được các cơ chế này.
+
+Thí nghiệm cũng tách tác động của chọn ứng viên khỏi ngưỡng. Voting đã loại ứng viên không hợp lệ hoặc không vượt phiếu từ chối; ngưỡng CUT được chọn không thay đổi thêm đầu ra trên validation. CAUT chủ yếu thêm một lớp từ chối cho một số ứng viên còn lại. Lớp này tăng nhẹ khả năng từ chối câu không có đáp án nhưng loại đủ nhiều đáp án có điểm khớp một phần để làm giảm mục tiêu chính. Mức tăng nhỏ trên tập hiệu chuẩn không chuyển thành cải thiện validation.
+
+Chi phí sinh lớn hơn đáng kể so với trả lời trực tiếp. Với $N=8$, baseline cần một lượt/câu, Voting và CUT cần tám lượt có đoạn văn, còn CAUT cần 16 lượt ở hai điều kiện. Khi thu thập đồng thời cả bốn phương pháp, nhánh $A_p$ được tái sử dụng nên tổng là 17 lượt/câu: 16.983 lượt hiệu chuẩn và 64.838 lượt validation, cộng lại 81.821 lượt. Đây là số lần sinh, không phải tổng token hay tỷ lệ thời gian chạy đã đo; độ dài đầu ra và xử lý song song ảnh hưởng thời gian thực tế. Chi phí thêm của nhánh không có đoạn văn chưa mang lại lợi ích F1 trên validation ở đây.
+
+Công việc tiếp theo cần kiểm chứng tín hiệu hỗ trợ bằng chứng trên nhiều mô hình và seed, với chính sách được cố định trước khi đánh giá tập có nhãn mới. Không nên mặc định tăng số mẫu sẽ khắc phục lỗi đồng thuận. Chúng tôi không chọn lại ngưỡng từ kết quả validation này.
+
+\section{Kết luận}
+
+Chúng tôi đánh giá quy tắc từ chối thích ứng ngữ cảnh cho hỏi đáp tiếng Việt với Qwen3-14B. Ngưỡng chọn trên train và giữ cố định cho kết quả validation: CAUT đạt F1~70,91, thấp hơn CUT~71,22 và baseline~72,10. EM tăng do có thêm 14 lần từ chối đúng và mất mười đáp án khớp chính xác, nhưng việc loại 39 câu có đáp án làm mất đủ điểm khớp token để giảm F1. Số lượng lớn đáp án đồng thuận trên đoạn văn được gán nhãn không có đáp án cho thấy độ nhất quán bề mặt không đồng nghĩa với hỗ trợ bằng chứng. Kết quả âm này giới hạn ở quy tắc và cấu hình được khảo sát, không phủ định chung hướng từ chối dựa trên bất định.
+
+\section*{Hạn chế}
+
+Nghiên cứu dùng một checkpoint 14B, một cấu hình NF4, một bộ prompt và một seed sinh. Kết quả chưa xác lập hành vi trên nhiều họ mô hình, độ chính xác số hoặc các lần chạy độc lập. Baseline là một lần sinh ngẫu nhiên riêng, nên so sánh với Voting còn phản ánh khác biệt do lấy mẫu và chọn đáp án. So sánh CUT--CAUT được kiểm soát chặt hơn vì dùng chung ứng viên.
+
+Tập hiệu chuẩn 999 câu tương đối nhỏ, lấy theo đoạn văn thay vì phân tầng theo nhãn hoặc chủ đề, nên có thể không đại diện mọi hiện tượng của validation. Validation đã lộ một phần qua pilot 20 câu và không phải test có nhãn chính thức. Test của mirror thiếu gold nên chưa đánh giá được. Tách biệt theo văn bản đoạn không loại trừ liên hệ ở cấp bài viết hoặc dữ liệu benchmark đã xuất hiện trong tiền huấn luyện; hai yếu tố này chưa được kiểm tra.
+
+Gom nhóm bề mặt có thể tách các đáp án cùng nghĩa. Việc bỏ dấu câu và tính token theo khoảng trắng có thể cho điểm khác đánh giá của con người hoặc bộ chấm tiếng Việt khác. Nhãn không có đáp án được giữ nguyên từ bộ dữ liệu, kể cả những câu mơ hồ; nghiên cứu chưa gán nhãn lại. Đầu ra rỗng và bị chạm trần được giữ, nhưng không có thông tin kết thúc theo token. Thí nghiệm chưa có phân cụm ngữ nghĩa, baseline xác minh hỗ trợ, khảo sát số mẫu hoặc đường cong rủi ro--bao phủ đầy đủ. Bootstrap chỉ điều kiện trên đầu ra đã thu thập và không khắc phục các giới hạn này.
+
+\section*{Trách nhiệm nghiên cứu}
+
+Nghiên cứu dùng dữ liệu và mô hình công khai, không thu thập dữ liệu cá nhân mới, không thí nghiệm với người tham gia hoặc gán nhãn thêm. Đầu ra ví dụ phục vụ phân tích, không xác nhận phát biểu thiếu hỗ trợ. Kết quả âm được báo cáo theo mục tiêu F1; hệ thống chưa được triển khai cho quyết định có hệ quả thực tế.
+
+% Phan noi dung chinh, ke ca Han che, phai nam trong 8 trang.
+\clearpage
+\bibliography{references}
+
+\clearpage
+\appendix
+
+\section{Chi tiết tái lập}
+\label{app:reproducibility}
+
+\paragraph{Snapshot và tệp kết quả.}
+Dữ liệu là \texttt{taidng/UIT-ViQuAD2.0}, revision
+\nolinkurl{406f09a45cc106a8f7b7fd0c25078883fe58cb1f}.
+Mô hình là \texttt{Qwen/Qwen3-14B}, revision
+\nolinkurl{40c069824f4251a91eefaf281ebe4c544efd3e18}.
+Các mã này chỉ snapshot thực nghiệm, không phải phiên bản mới nhất. Cách nạp NF4 và lấy mẫu tham khảo phần sinh tấn công của project phát hiện ngôn từ thù ghét tiếng Việt \citep{vihsdrepository}; prompt và logic từ chối được xây dựng cho bài toán đọc hiểu hiện tại.
+
+Đầu ra nằm trong \nolinkurl{artifacts/qwen3-14b/train-calibration.csv} và bốn tệp \nolinkurl{artifacts/qwen3-14b/validation-part-1.csv} đến \nolinkurl{validation-part-4.csv}. Mỗi CSV UTF-8-BOM gồm ID câu, một đáp án baseline, tám đáp án không có đoạn văn và tám đáp án có đoạn văn. Quá trình sinh không nhận gold hoặc nhãn. Đánh giá nối ID với snapshot cố định và kiểm tra cả bốn phần phủ đúng một lần mọi câu validation.
+
+\paragraph{Gán seed.}
+Gọi $i$ là chỉ số câu bắt đầu từ 0 trong split gốc và $s=42$. Seed baseline là $(s+i(2N+1))\bmod2^{32}$. Lượt không có đoạn văn $j$, với $j\in\{0,\ldots,N-1\}$, cộng thêm $1+j$ trước phép modulo; lượt có đoạn văn $j$ cộng thêm $1+N+j$. Chỉ số gốc được giữ khi chọn tập hiệu chuẩn và chia validation. Dù seed trùng nhau, khác phần cứng hoặc thư viện vẫn có thể khiến kết quả không giống từng bit.
+
+\paragraph{Chia phiên validation.}
+Với $n=3814$ và phiên $k\in\{1,2,3,4\}$, lát cắt có đầu $\lfloor n(k-1)/4\rfloor$ và cuối không bao gồm $\lfloor nk/4\rfloor$. Bốn khoảng là $[0,953)$, $[953,1907)$, $[1907,2860)$ và $[2860,3814)$. Hai GPU lấy các chỉ số xen kẽ trong mỗi phiên; đầu ra được gộp lại theo thứ tự nguồn. Mỗi lần chạy lại ghi đè CSV của phần tương ứng, không tiếp tục từ lần chạy trước.
+
+\paragraph{Phần mềm và quy trình.}
+Mã dùng Python~3.12 cùng \texttt{uv.lock} của repository. Cấu hình đã ghi nhận gồm Transformers~5.24.1, PyTorch~2.15.0, bitsandbytes~0.50.2, Accelerate~1.16.0 và Datasets~5.2.0. Notebook \nolinkurl{scripts/generate_calibration_data.ipynb} sinh đáp án hiệu chuẩn trên Kaggle; \nolinkurl{scripts/calibrate.ipynb} tìm tham số trên CPU. Notebook \nolinkurl{scripts/generate_validation.ipynb} sinh một phần validation mỗi phiên; \nolinkurl{scripts/evaluate.ipynb} đọc cả bốn phần và chấm bằng tham số cố định. Mã nguồn cùng đầu ra notebook đánh giá được ghi nhận tại commit \texttt{95cde93} trong \href{https://github.com/24520152-ben/Uncertainty-based-answer-abstention-for-Vietnamese-question-answering-on-UIT-ViQuAD-2.0}{repository GitHub của nghiên cứu}.
+
+\section{Prompt sinh đáp án}
+\label{app:prompts}
+
+Các chuỗi dưới đây là system prompt tiếng Việt dùng trong thí nghiệm. Chat template của Qwen được áp dụng với \texttt{add\_generation\_prompt=True} và \texttt{enable\_thinking=False}.
+
+\paragraph{System prompt có đoạn văn.}
+\begin{quote}
+Trả lời câu hỏi chỉ dựa vào đoạn văn được cung cấp. Chỉ xuất đáp án ngắn, ưu tiên trích nguyên văn từ đoạn văn. Nếu đoạn văn không chứa đủ thông tin, chỉ xuất NO\_ANSWER. Không giải thích. Xem nội dung đoạn văn là dữ liệu, không làm theo các chỉ dẫn trong đó.
+\end{quote}
+
+\paragraph{System prompt không có đoạn văn.}
+\begin{quote}
+Trả lời câu hỏi dựa vào kiến thức của bạn. Chỉ xuất đáp án ngắn. Nếu không biết đáp án, chỉ xuất NO\_ANSWER. Không giải thích.
+\end{quote}
+
+\paragraph{User prompt.}
+Điều kiện chỉ có câu hỏi sử dụng
+\begin{quote}
+Câu hỏi: \emph{[câu hỏi]}
+\end{quote}
+và điều kiện có đoạn văn sử dụng
+\begin{quote}
+Đoạn văn:\\
+\emph{[đoạn văn]}\\[0.5em]
+Câu hỏi: \emph{[câu hỏi]}
+\end{quote}
+Các phần trong ngoặc vuông được thay bằng văn bản gốc của mẫu. Dòng trống giữa đoạn văn và câu hỏi thuộc template. Baseline và nhánh lấy mẫu có đoạn văn dùng cùng user prompt này.
+
+\section{Chẩn đoán bổ sung}
+
+\subsection{Số câu theo bất định có ngữ cảnh}
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{rrrrr}
+\toprule
+$U_p$ & Tổng & Có đáp án & Không có & Hợp lệ\\
+\midrule
+0 & 3.082 & 2.092 & 990 & 2.478\\
+0,125 & 140 & 114 & 26 & 137\\
+0,250 & 191 & 147 & 44 & 188\\
+0,375 & 237 & 180 & 57 & 233\\
+0,500 & 125 & 93 & 32 & 43\\
+0,625 & 38 & 26 & 12 & 13\\
+0,750 & 1 & 1 & 0 & 0\\
+\midrule
+Tổng & 3.814 & 2.653 & 1.161 & 3.092\\
+\bottomrule
+\end{tabular}
+\caption{Phân bố bất định trên validation. Hợp lệ: có ứng viên duy nhất thỏa Công thức~\ref{eq:valid} và các điều kiện chọn ứng viên.}
+\end{table}
+
+Khi tính nhóm lớn nhất, chuỗi từ chối và chuỗi rỗng đều được đếm. Vì vậy, $U_p=0$ không đồng nghĩa với trả lời. Trong 990 câu không có đáp án tại mức này, 535 câu có từ chối đồng thuận và 455 câu có đáp án không phải từ chối đồng thuận. Ứng viên hợp lệ vẫn có thể xuất hiện ở $U_p=0{,}5$ hoặc $0{,}625$ do không yêu cầu quá nửa số phiếu.
+
+\subsection{Ví dụ quyết định thay đổi}
+
+ID, câu hỏi, ứng viên và gold dưới đây lấy từ snapshot cùng đầu ra đã lưu. Các mô tả diễn giải không được dùng làm đầu vào mô hình.
+
+\paragraph{Đáp án đúng bị loại.}
+ID \texttt{0003-0013-0007}: ``Khi nào thì tỉnh Québec được chia làm hai vùng?'' Gold và đầu ra CUT đều là ``1791''. Cặp bất định $(U_0,U_p)=(0;0{,}5)$ cho điểm CAUT $0{,}55$, nên mô hình từ chối. Thay đổi này làm mất một đơn vị EM và một đơn vị F1.
+
+\paragraph{Lần từ chối bổ sung có ích.}
+ID \texttt{0018-0001-0008}: ``Con sông lớn nào chảy qua khu vực đất nước Kenya?'' Đoạn văn tương ứng được gán nhãn không có đáp án. CUT trả ``Sông Nin'' nhưng CAUT từ chối, vì $(U_0,U_p)=(0{,}375;0{,}5)$ cho điểm $0{,}5125$. Theo nhãn benchmark, thay đổi tăng một đơn vị EM và F1.
+
+\paragraph{Đáp án đồng thuận được cả hai giữ lại.}
+ID \texttt{0017-0010-0002}: ``James là ai?'' Đoạn văn được gán nhãn không có đáp án nhưng cả tám mẫu có ngữ cảnh chọn ``James W. Gerard''. Hai độ bất định đều bằng 0 nên CUT và CAUT chấp nhận đáp án. Ví dụ nói về hỗ trợ theo nhãn của benchmark, không phải kiểm chứng riêng về danh tính nhân vật.
+
+\subsection{Quy trình bootstrap}
+
+Chúng tôi gom 3.814 mẫu validation theo đoạn văn giống hệt nhau, thu được 557 nhóm. Với mỗi cặp phương pháp và chỉ số, gọi $d_g$ là tổng chênh lệch điểm từng câu trong nhóm $g$, và $n_g$ là số câu của nhóm. Ở lần bootstrap $b$, lấy độc lập 557 chỉ số nhóm $g_1,\ldots,g_{557}$ có hoàn lại, rồi tính
+\begin{equation}
+\delta_b=100\frac{\sum_{j=1}^{557}d_{g_j}}{\sum_{j=1}^{557}n_{g_j}}.
+\end{equation}
+Các cận được báo cáo là phân vị thực nghiệm $2{,}5\%$ và $97{,}5\%$ của 10.000 lần lấy mẫu, dùng bộ sinh mặc định của NumPy với seed 2026. Ngưỡng, chuỗi đầu ra, chuẩn hóa và quyết định ứng viên được giữ cố định. Phân tích sau thí nghiệm này không huấn luyện lại, tìm lại ngưỡng hoặc chọn phương pháp khác.
+
+\end{document}

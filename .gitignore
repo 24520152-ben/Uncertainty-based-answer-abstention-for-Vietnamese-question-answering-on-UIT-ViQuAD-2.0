@@ -10,4 +10,11 @@ wheels/
 .venv
 
 /docs
-/artifacts/
+/artifacts/*
+!/artifacts/paper/
+/artifacts/paper/*
+!/artifacts/paper/*.tex
+!/artifacts/paper/*.bib
+!/artifacts/paper/*.sty
+!/artifacts/paper/*.bst
+!/artifacts/paper/*.pdf
